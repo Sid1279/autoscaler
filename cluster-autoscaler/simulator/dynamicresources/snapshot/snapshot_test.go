@@ -78,6 +78,13 @@ var (
 func TestSnapshotResourceClaims(t *testing.T) {
 	pod1NoClaimsInStatus := pod1.DeepCopy()
 	pod1NoClaimsInStatus.Status.ResourceClaimStatuses = nil
+	mixedTrackedAndMissingPod := test.BuildTestPod("mixed-claims-pod", 1, 1,
+		test.WithResourceClaim("owned", "mixed-claims-pod-owned", "owned-template"),
+		test.WithResourceClaim("missing", "missing-claim", ""),
+	)
+	mixedTrackedClaim := drautils.TestClaimWithPodOwnership(mixedTrackedAndMissingPod,
+		&resourceapi.ResourceClaim{ObjectMeta: metav1.ObjectMeta{Name: "mixed-claims-pod-owned", UID: "mixed-claims-pod-owned", Namespace: "default"}},
+	)
 
 	for _, tc := range []struct {
 		testName string
@@ -183,6 +190,19 @@ func TestSnapshotResourceClaims(t *testing.T) {
 			pod:              pod1,
 			wantPodClaimsErr: cmpopts.AnyError,
 			wantAllClaims:    []*resourceapi.ResourceClaim{sharedClaim1, sharedClaim2, sharedClaim3, pod2OwnClaim1}, // pod1OwnClaim1 and pod1OwnClaim2 removed
+		},
+		{
+			testName: "RemovePodOwnedClaims(): tracked owned claim followed by missing direct claim",
+			claims: map[ResourceClaimId]*resourceapi.ResourceClaim{
+				GetClaimId(mixedTrackedClaim): mixedTrackedClaim.DeepCopy(),
+			},
+			claimsModFun: func(snapshot *Snapshot) error {
+				snapshot.RemovePodOwnedClaims(mixedTrackedAndMissingPod)
+				return nil
+			},
+			pod:              mixedTrackedAndMissingPod,
+			wantPodClaimsErr: cmpopts.AnyError,
+			wantAllClaims:    []*resourceapi.ResourceClaim{},
 		},
 		{
 			testName: "RemovePodOwnedClaims(): pod reservations in shared claims are correctly removed",
